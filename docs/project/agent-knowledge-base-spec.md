@@ -1,7 +1,7 @@
 # agent-knowledge-base-spec.md
 
 Version: 0.4 (draft)
-Last updated: 2025-01-03
+Last updated: 2025-12-30
 Status: Proposed technical specification for an Agent Knowledge Base (AKB) using multiple CLAUDE.md scope trees under `.akb/` and progressive disclosure.
 
 ## 1. Purpose
@@ -36,10 +36,10 @@ The `.akb/CLAUDE.md` file that explains how to use and interpret the AKB and enu
 A top-level folder under `.akb/` that contains a scope tree for one domain and is listed in both `akb.yaml` and `.akb/CLAUDE.md`.
 
 ### 4.4 Scope node
-A directory under a scope domain that contains a `CLAUDE.md` file describing a concept.
+A directory under a scope domain that contains a `CLAUDE.md` file describing that folder and its immediate child folders. A local `CLAUDE.md` is created only when a folder has subfolders; leaf folders may omit it and are treated as resource containers.
 
 ### 4.5 Scope chain
-The ordered list of `CLAUDE.md` files from the domain root down to a target scope node.
+The ordered list of `CLAUDE.md` files from the domain root down to a target scope node. If the target is a leaf folder without `CLAUDE.md`, the chain ends at the nearest ancestor with `CLAUDE.md`.
 
 ### 4.6 Qualified ID
 A stable identifier that combines `domain` and local `id` as `domain::id` (example: `payments::payment-methods/card-present`). Implementations MUST accept this format wherever an `id` is accepted.
@@ -62,6 +62,7 @@ An AKB MUST contain:
 - `.akb/CLAUDE.md` (AKB usage file)
 - `.akb/<domain>/` directory for each scope domain
 - `.akb/<domain>/CLAUDE.md` (root scope file for each domain)
+- `CLAUDE.md` in any folder under `.akb/<domain>/` that contains subfolders
 
 Optional:
 - `resources/` directory for attachments
@@ -76,14 +77,36 @@ my-akb/
     CLAUDE.md
     payments/
       CLAUDE.md
-      payment-methods/
+      payment-method.md
+      peyment-charges.ms
+      fee-table.csv
+      late-fees.md
+      apr/
         CLAUDE.md
+        PL.csv
+        UK.csv
+        US/
+          NY.csv
+          NJ.csv
     risk/
       CLAUDE.md
-    index.json
-  resources/
-    payments/
-      fee-table.csv
+      default-risk.md
+      risk-tables/
+        market-PL-risk.csv
+        market-UK-risk.csv
+      markets/
+        CLAUDE.md
+        PL.md
+        UK.md
+        US.md
+        demographics/
+          CLAUDE.md
+          PL.md
+          global.csv
+          UK.md
+          US/
+            trends.md
+            general.md
 ```
 
 ## 6. Manifest (`akb.yaml`)
@@ -107,7 +130,7 @@ Each domain name MUST use lowercase letters, numbers, and hyphens, and be 1-64 c
 ## 7. Scope file format (`CLAUDE.md`)
 
 ### 7.1 File placement
-Each scope node MUST be stored at `.akb/<domain>/<id>/CLAUDE.md` where `<id>` matches the concept ID. The root scope file MUST be at `.akb/<domain>/CLAUDE.md`.
+Each folder under `.akb/<domain>/` that contains subfolders MUST include a `CLAUDE.md` describing that folder and its immediate child folders. The root scope file MUST be at `.akb/<domain>/CLAUDE.md`. Leaf folders SHOULD NOT include `CLAUDE.md`. For nested folders that do have `CLAUDE.md`, the `id` MUST match the directory path relative to `.akb/<domain>/`. Non-`CLAUDE.md` files may live alongside the folder `CLAUDE.md` and are treated as resources.
 
 ### 7.2 Required frontmatter
 Each `CLAUDE.md` MUST start with YAML frontmatter containing:
@@ -123,7 +146,7 @@ Each `children` entry MUST include:
 - `id`: child concept ID
 - `summary`: short description (1-2 sentences)
 
-`children` entries in scope nodes MUST refer to concepts in the same domain. `children` entries in `.akb/CLAUDE.md` MUST refer to domain folder names and MUST match `scope_roots` listed in `akb.yaml`.
+`children` entries in scope nodes MUST refer to immediate child folders in the same domain (not files). If a child folder contains subfolders, it MUST include its own `CLAUDE.md`; if it does not, the parent MUST link to the child folder's artifacts directly (for example via `resources`). `children` entries in `.akb/CLAUDE.md` MUST refer to domain folder names and MUST match `scope_roots` listed in `akb.yaml`.
 
 Optional child fields:
 - `relationship`: string (e.g., `subtopic`, `example`, `prerequisite`)
@@ -143,7 +166,10 @@ Recommended optional fields:
 After frontmatter, the `CLAUDE.md` file MAY include Markdown body content. If present, it SHOULD use clear section headers such as `## Details`, `## Examples`, or `## References`.
 
 ### 7.6 Parent-to-child description rule
-Each parent scope node MUST provide a short description for every child reference in `children`, even if the child node has its own `summary`. The parent description is contextual and MAY differ from the child summary.
+Each parent scope node MUST provide a short description for every child reference in `children`, even if the child folder has no `CLAUDE.md` or has its own `summary`. The parent description is contextual and MAY differ from the child summary.
+
+### 7.7 Folder content description
+Each folder-level `CLAUDE.md` MUST describe the folder and its immediate child folders. It SHOULD include links to files in the folder and to artifacts inside child folders that do not have their own `CLAUDE.md`. It MUST NOT describe grandchildren; to detect deeper levels, check whether a child folder contains its own `CLAUDE.md`. The `resources` field is RECOMMENDED for listing non-`CLAUDE.md` files (including files in leaf child folders).
 
 ## 8. Hierarchy, IDs, and depth
 
@@ -152,11 +178,11 @@ Each domain root `.akb/<domain>/CLAUDE.md` MUST use `id: <root_id>` where `<root
 
 ### 8.2 Path mapping
 For non-root nodes, `id` MUST match the directory path relative to `.akb/<domain>/`. Example:
-- `id: payment-methods/card-present` maps to `.akb/<domain>/payment-methods/card-present/CLAUDE.md`.
+- `id: payment-methods/card-present` maps to `.akb/<domain>/payment-methods/card-present/` and includes `CLAUDE.md` only if that folder has subfolders.
 The domain folder name is not part of the `id` path.
 
 ### 8.3 Immediate children only
-`children` MUST reference only the next lower level (direct subdirectories). Parents MUST NOT list grandchildren.
+`children` MUST reference only the next lower level (direct subdirectories) and MUST NOT reference files. Parents MUST NOT list grandchildren; artifacts in leaf child folders MUST be linked from the parent instead.
 
 ### 8.4 Unlimited depth
 The `children` relationship MUST support arbitrary depth. Implementations MUST NOT assume a single level.
@@ -190,6 +216,7 @@ Scope nodes not reachable from their domain root SHOULD be reported as warnings 
 - Implementations MUST NOT eagerly load every nested `CLAUDE.md` at startup.
 - The root scope file for a domain MAY be loaded at startup once that domain is selected.
 - A nested `CLAUDE.md` MUST be loaded only when its parent is selected or when the user targets that node directly.
+- Leaf folders without `CLAUDE.md` are accessed via parent links; no additional scope file is loaded.
 
 ### 9.3 Scope chain precedence
 - When a node is selected, implementations MUST load the scope chain from the domain root to the target node.
@@ -219,7 +246,8 @@ A conforming validator MUST check:
 2. **Scope file integrity**
    - `.akb/CLAUDE.md` exists.
    - `.akb/<domain>/CLAUDE.md` exists for each domain.
-   - Each scope node directory contains `CLAUDE.md`.
+   - Every folder under `.akb/<domain>/` that contains subfolders contains `CLAUDE.md`.
+   - Leaf folders SHOULD NOT contain `CLAUDE.md` (warn if present).
    - Required frontmatter fields are present.
    - `.akb/CLAUDE.md` domain list matches `scope_roots`.
 
@@ -228,7 +256,8 @@ A conforming validator MUST check:
    - The root `id` matches `root_id` for each domain.
 
 4. **Reference integrity**
-   - Every `children[].id` exists as a scope node in the same domain.
+   - Every `children[].id` exists as a folder in the same domain.
+   - If a `children[].id` folder contains subfolders, it MUST contain `CLAUDE.md`.
    - Every `children[].summary` is non-empty.
    - `related[].id` (if present) exists in the referenced domain.
    - `related[].domain` (if present) matches a domain in `scope_roots`.
@@ -270,6 +299,9 @@ A conforming AKB implementation MUST demonstrate:
 
 7. **Validation coverage**
    - Missing references and cycles are detected.
+
+8. **Leaf folder handling**
+   - Leaf folders have no `CLAUDE.md`, and their artifacts are linked from the parent.
 
 ## 13. CLI requirements (Python)
 
@@ -372,6 +404,15 @@ children:
   - id: payment-methods/card-not-present
     summary: Online card flows and risk considerations.
 resources:
+  - path: payments/payment-methods/card-present/terminal-setup.md
+    type: md
+    summary: Terminal setup checklist for card-present flows.
+  - path: payments/payment-methods/card-present/fallback-rules.md
+    type: md
+    summary: Chip fallback and exception handling guidance.
+  - path: payments/payment-methods/card-not-present/risk-controls.md
+    type: md
+    summary: Baseline CNP risk controls and mitigations.
   - path: resources/payments/fee-table.csv
     type: csv
     summary: Representative fee schedule used in examples.
@@ -382,20 +423,13 @@ resources:
 List typical scenarios and acceptance constraints.
 ```
 
-### 14.6 Scope: card-present (`.akb/payments/payment-methods/card-present/CLAUDE.md`)
+### 14.6 Leaf folder example (no `CLAUDE.md`)
 
-```
----
-id: payment-methods/card-present
-title: Card-present payments
-summary: Transactions where the card is physically presented at the terminal.
-children: []
----
-# Card-present payments
+`payment-methods/card-present/` is a leaf folder. It does not include `CLAUDE.md`; its files are linked from `payment-methods/CLAUDE.md` instead.
 
-## Details
-Describe terminal setup, EMV requirements, and fallback rules.
-```
+Example files:
+- `payments/payment-methods/card-present/terminal-setup.md`
+- `payments/payment-methods/card-present/fallback-rules.md`
 
 ## 15. Security and safety
 
@@ -409,6 +443,8 @@ Implementations SHOULD preserve stable concept IDs across revisions. When a conc
 
 - Manifest present and valid
 - Scope trees rooted at `.akb/<domain>/CLAUDE.md` for each domain
+- Every folder under `.akb/<domain>/` that has subfolders contains `CLAUDE.md`
+- Leaf folders have no `CLAUDE.md`
 - `.akb/CLAUDE.md` domain list matches `scope_roots`
 - Unique, well-formed IDs matching directory paths within each domain
 - All child references exist and include summaries
